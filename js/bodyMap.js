@@ -17,8 +17,7 @@ class BodyMapManager {
     this.renderHumanBack();
     this.renderDogMap();
     this.attachEvents();
-    thi
-    pViewControls();
+    this.setupViewControls();
     this.updateVisualSelection();
   }
 

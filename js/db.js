@@ -282,12 +282,55 @@ class SymptomDB {
     });
   }
 
+  async getSetting(key) {
+    const db = await this.getDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['settings'], 'readonly');
+      const store = tx.objectStore('settings');
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result ? req.result.value : null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async setSetting(key, value) {
+    const db = await this.getDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['settings'], 'readwrite');
+      const store = tx.objectStore('settings');
+      const req = store.put({ key, value });
+      req.onsuccess = () => resolve(true);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
   async seedInitialDataIfEmpty() {
     try {
-      const existing = await this.getEntry('human', '2026-08-14');
-      if (!existing) {
-        await this.importFullBackup(USER_EMBEDDED_BACKUP);
-        console.log('✓ Embedded backup auto-seeded successfully!');
+      const seedData = window.CHRONIK_BILDER_SEED || USER_EMBEDDED_BACKUP;
+      const targetVersion = window.CHRONIK_SEED_VERSION || '1.0';
+      const currentVersion = await this.getSetting('chronikSeedVersion');
+
+      if (currentVersion !== targetVersion) {
+        // Merge seed entries without clobbering newer custom user entries, while always ensuring photos are seeded
+        const existingEntries = await this.queryEntries({ profile: 'all' });
+        const existingMap = new Map(existingEntries.map(e => [e.id, e]));
+
+        const entriesToImport = (seedData.entries || []).filter(e => {
+          const prev = existingMap.get(e.id);
+          if (!prev) return true;
+          // Preserve user-modified 2026-08-14 or any entry with custom notes unless it lacks seeded photos
+          if ((e.photos && e.photos.length > 0) && (!prev.photos || prev.photos.length === 0)) {
+            return true;
+          }
+          return false;
+        });
+
+        await this.importFullBackup({
+          ...seedData,
+          entries: entriesToImport
+        });
+        await this.setSetting('chronikSeedVersion', targetVersion);
+        console.log(`✓ Chronik & 63 beschriftete Befundfotos (${targetVersion}) automatisch eingespielt!`);
       }
     } catch (e) {
       console.warn('Seed check warning:', e);
@@ -395,11 +438,13 @@ class SymptomDB {
         // Severity / Category Filter
         if (severity && severity !== 'all') {
           if (severity === 'high') {
-            results = results.filter(e => (e.painIntensity >= 7 || e.dogLameness >= 4));
+            results = results.filter(e => (e.painIntensity >= 7 || e.painJointsIntensity >= 7 || e.painSkinIntensity >= 7 || e.dogLameness >= 4));
           } else if (severity === 'moderate') {
             results = results.filter(e => (e.painIntensity >= 4 && e.painIntensity < 7) || (e.dogLameness >= 2 && e.dogLameness < 4));
           } else if (severity === 'low') {
             results = results.filter(e => (e.painIntensity < 4 && (e.dogLameness || 0) < 2));
+          } else if (severity === 'photos') {
+            results = results.filter(e => (e.photoCount > 0 || (e.photos && e.photos.length > 0)));
           } else if (severity === 'heat') {
             results = results.filter(e => e.heatPhase && e.heatPhase !== 'keine');
           } else if (severity === 'skin') {
@@ -483,6 +528,21 @@ class SymptomDB {
       const store = tx.objectStore('photos');
       const index = store.index('entryId');
       const request = index.getAll(entryId);
+      request.onsuccess = () => {
+        const list = request.result || [];
+        list.sort((a, b) => (a.createdAt || a.name || '').localeCompare(b.createdAt || b.name || ''));
+        resolve(list);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async getAllPhotos() {
+    const db = await this.getDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['photos'], 'readonly');
+      const store = tx.objectStore('photos');
+      const request = store.getAll();
       request.onsuccess = () => resolve(request.result || []);
       request.onerror = () => reject(request.error);
     });

@@ -32,6 +32,7 @@ class SymptomApp {
     this.setupDateNavigator();
     this.setupCalendarModal();
     this.setupFormListeners();
+    this.setupQuickCheckin();
     this.setupPhotoHandlers();
     this.setupHistoryFilters();
     this.setupAnalytics();
@@ -96,6 +97,25 @@ class SymptomApp {
       weatherRain: document.getElementById('weatherRain'),
       weatherTempRange: document.getElementById('weatherTempRange'),
       weatherWind: document.getElementById('weatherWind'),
+
+      // Quick Check-in & 14-Day Streak Tracker
+      quickCheckinSection: document.getElementById('quickCheckinSection'),
+      checkinStreakPill: document.getElementById('checkinStreakPill'),
+      checkinTodayStatus: document.getElementById('checkinTodayStatus'),
+      checkinDayStrip: document.getElementById('checkinDayStrip'),
+      btnCopyLastEntry: document.getElementById('btnCopyLastEntry'),
+      qcJointsSlider: document.getElementById('qcJointsSlider'),
+      qcJointsVal: document.getElementById('qcJointsVal'),
+      qcAdhsSlider: document.getElementById('qcAdhsSlider'),
+      qcAdhsVal: document.getElementById('qcAdhsVal'),
+      qcSkinSlider: document.getElementById('qcSkinSlider'),
+      qcSkinVal: document.getElementById('qcSkinVal'),
+      qcLimitSlider: document.getElementById('qcLimitSlider'),
+      qcLimitVal: document.getElementById('qcLimitVal'),
+      qcQuickToggles: document.getElementById('qcQuickToggles'),
+      qcQuickNote: document.getElementById('qcQuickNote'),
+      btnQuickCheckinSave: document.getElementById('btnQuickCheckinSave'),
+      qcStatusMsg: document.getElementById('qcStatusMsg'),
 
       // Entry Form Elements: Separate Pain Sliders
       entryForm: document.getElementById('entryForm'),
@@ -180,6 +200,7 @@ class SymptomApp {
       saveStatusMsg: document.getElementById('saveStatusMsg'),
 
       // History Tab
+      chronikSummaryBanner: document.getElementById('chronikSummaryBanner'),
       historyListContainer: document.getElementById('historyListContainer'),
       historySearchInput: document.getElementById('historySearchInput'),
       filterProfileButtons: document.querySelectorAll('[data-filter-profile]'),
@@ -296,6 +317,7 @@ class SymptomApp {
     const isDog = this.currentProfile === 'buddy' || isFemaleDog;
 
     // Show/Hide Sections
+    if (this.dom.quickCheckinSection) this.dom.quickCheckinSection.style.display = isHuman ? 'block' : 'none';
     if (this.dom.adhsSection) this.dom.adhsSection.style.display = isHuman ? 'block' : 'none';
     if (this.dom.skinSection) this.dom.skinSection.style.display = isHuman ? 'block' : 'none';
     if (this.dom.dogMobilitySection) this.dom.dogMobilitySection.style.display = isDog ? 'block' : 'none';
@@ -699,6 +721,10 @@ class SymptomApp {
     const entryId = `${this.currentProfile}_${this.currentDate}`;
     this.currentPhotos = await window.symptomDB.getPhotos(entryId);
     this.renderAttachedPhotos();
+
+    // 5. Sync 1-Click Daily Check-in & 14-Day Tracker
+    this.syncQuickCheckinFromForm();
+    await this.renderCheckinDayStrip();
   }
 
   populateFormWithEntry(entry) {
@@ -887,6 +913,7 @@ class SymptomApp {
     if (this.dom.painJointsInput) {
       this.dom.painJointsInput.addEventListener('input', () => {
         this.updateDualPainBadges();
+        this.syncQuickCheckinFromForm();
       });
     }
 
@@ -899,6 +926,7 @@ class SymptomApp {
           this.updateSkinScorePill(val);
         }
         this.updateDualPainBadges();
+        this.syncQuickCheckinFromForm();
       });
     }
 
@@ -976,6 +1004,7 @@ class SymptomApp {
         const val = e.target.value;
         this.dom.adhsValBadge.textContent = val;
         this.updateAdhsBadge(val);
+        this.syncQuickCheckinFromForm();
       });
     }
 
@@ -988,6 +1017,7 @@ class SymptomApp {
       }
       this.updateSkinScorePill(val);
       this.updateDualPainBadges();
+      this.syncQuickCheckinFromForm();
     });
 
     // Dog Lameness Slider
@@ -998,6 +1028,7 @@ class SymptomApp {
     // Limitation Slider
     this.dom.limitationSlider.addEventListener('input', (e) => {
       this.updateLimitationBadge(e.target.value);
+      this.syncQuickCheckinFromForm();
     });
 
     // Setup Multi-Select Chip groups
@@ -1006,9 +1037,20 @@ class SymptomApp {
       group.querySelectorAll('.tag-chip').forEach(chip => {
         chip.addEventListener('click', () => {
           chip.classList.toggle('selected');
+          if (group === this.dom.painTypeChips) {
+            this.syncQuickCheckinFromForm();
+          }
         });
       });
     });
+
+    if (this.dom.notesInput) {
+      this.dom.notesInput.addEventListener('input', () => {
+        if (this.dom.qcQuickNote && document.activeElement !== this.dom.qcQuickNote) {
+          this.dom.qcQuickNote.value = this.dom.notesInput.value;
+        }
+      });
+    }
 
     // Setup Medication Presets Chips (Click to append / remove from input)
     document.querySelectorAll('.med-chip').forEach(chip => {
@@ -1128,6 +1170,83 @@ class SymptomApp {
     this.dom.limitationScoreBadge.textContent = `${num * 10}% Einschränkung`;
   }
 
+  updateAdhsBadge(val) {
+    const num = parseInt(val, 10) || 0;
+    if (this.dom.adhsValBadge) this.dom.adhsValBadge.textContent = String(num);
+    if (!this.dom.adhsScorePill) return;
+    if (num === 0) {
+      this.dom.adhsScorePill.textContent = 'Ausgeglichen';
+      this.dom.adhsScorePill.style.color = 'var(--text-secondary)';
+    } else if (num <= 3) {
+      this.dom.adhsScorePill.textContent = `Leichte Unruhe (${num}/10)`;
+      this.dom.adhsScorePill.style.color = '#38bdf8';
+    } else if (num <= 6) {
+      this.dom.adhsScorePill.textContent = `Deutliche Belastung (${num}/10)`;
+      this.dom.adhsScorePill.style.color = '#fbbf24';
+    } else {
+      this.dom.adhsScorePill.textContent = `Starke ADHS-Symptomatik (${num}/10)`;
+      this.dom.adhsScorePill.style.color = '#c084fc';
+    }
+  }
+
+  toggleMedicationName(medName) {
+    if (!this.dom.medicationInput) return;
+    const current = this.dom.medicationInput.value.trim();
+    const parts = current ? current.split(',').map(s => s.trim()).filter(Boolean) : [];
+    const idx = parts.findIndex(p => p.toLowerCase() === medName.toLowerCase());
+    if (idx >= 0) {
+      parts.splice(idx, 1);
+    } else {
+      parts.push(medName);
+    }
+    this.dom.medicationInput.value = parts.join(', ');
+    this.syncMedicationChips();
+  }
+
+  syncMedicationChips() {
+    if (!this.dom.medicationInput) return;
+    const val = this.dom.medicationInput.value.toLowerCase();
+    document.querySelectorAll('.med-chip').forEach(chip => {
+      const med = (chip.getAttribute('data-med') || '').toLowerCase();
+      chip.classList.toggle('selected', Boolean(med && val.includes(med)));
+    });
+  }
+
+  escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  getPhotoSrc(photo) {
+    if (!photo) return '';
+    return photo.dataUrl || photo.filePath || photo.originalFile || '';
+  }
+
+  openPhotoModal(photo) {
+    if (!photo) return;
+    const src = this.getPhotoSrc(photo);
+    this.dom.photoModalImg.src = src;
+    const dateTime = photo.time ? `${photo.date} um ${photo.time} Uhr` : (photo.date || '');
+    const title = photo.title || photo.name || 'Befundfoto';
+    const caption = photo.caption || '';
+    const metaParts = [
+      dateTime,
+      photo.category ? `🏷️ ${photo.category}` : '',
+      photo.bodyRegion ? `📍 ${photo.bodyRegion}` : '',
+      photo.name ? `📁 ${photo.name}` : ''
+    ].filter(Boolean);
+
+    this.dom.photoModalCaption.innerHTML = `
+      <div class="photo-modal-title">${this.escapeHtml(title)}</div>
+      <div class="photo-modal-meta">${this.escapeHtml(metaParts.join(' • '))}</div>
+      ${caption ? `<div class="photo-modal-desc">${this.escapeHtml(caption)}</div>` : ''}
+    `;
+    this.dom.photoModal.style.display = 'flex';
+  }
+
   selectChips(group, values) {
     if (!group) return;
     group.querySelectorAll('.tag-chip').forEach(chip => {
@@ -1161,6 +1280,315 @@ class SymptomApp {
     if (window.bodyMapManager) {
       window.bodyMapManager.updateQuickChips();
     }
+    this.syncQuickCheckinFromForm();
+  }
+
+  // =========================================================================
+  // 1-Klick Tages-Check-in & 14-Tage Lückenlos-Tracker
+  // =========================================================================
+  setupQuickCheckin() {
+    if (!this.dom.quickCheckinSection) return;
+
+    // 1. Direct sliders -> main form sync
+    if (this.dom.qcJointsSlider) {
+      this.dom.qcJointsSlider.addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (this.dom.qcJointsVal) this.dom.qcJointsVal.textContent = `${val}/10`;
+        if (this.dom.painJointsInput) this.dom.painJointsInput.value = val;
+        this.updateDualPainBadges();
+      });
+    }
+
+    if (this.dom.qcAdhsSlider) {
+      this.dom.qcAdhsSlider.addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (this.dom.qcAdhsVal) this.dom.qcAdhsVal.textContent = `${val}/10`;
+        if (this.dom.adhsSlider) this.dom.adhsSlider.value = val;
+        this.updateAdhsBadge(val);
+      });
+    }
+
+    if (this.dom.qcSkinSlider) {
+      this.dom.qcSkinSlider.addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (this.dom.qcSkinVal) this.dom.qcSkinVal.textContent = `${val}/10`;
+        if (this.dom.painSkinInput) this.dom.painSkinInput.value = val;
+        if (this.dom.skinItchInput) {
+          this.dom.skinItchInput.value = val;
+          this.dom.skinItchValBadge.textContent = val;
+          this.updateSkinScorePill(val);
+        }
+        this.updateDualPainBadges();
+      });
+    }
+
+    if (this.dom.qcLimitSlider) {
+      this.dom.qcLimitSlider.addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (this.dom.qcLimitVal) this.dom.qcLimitVal.textContent = `${parseInt(val, 10) * 10}%`;
+        if (this.dom.limitationSlider) this.dom.limitationSlider.value = val;
+        this.updateLimitationBadge(val);
+      });
+    }
+
+    // 2. Quick region & pain type toggles
+    if (this.dom.qcQuickToggles) {
+      this.dom.qcQuickToggles.querySelectorAll('.qc-toggle-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const region = btn.getAttribute('data-qc-region');
+          const painType = btn.getAttribute('data-qc-pain');
+          if (region && window.bodyMapManager) {
+            window.bodyMapManager.toggleRegion(region);
+          } else if (painType && this.dom.painTypeChips) {
+            const targetChip = this.dom.painTypeChips.querySelector(`[data-val="${painType}"]`);
+            if (targetChip) targetChip.classList.toggle('selected');
+            this.syncQuickCheckinFromForm();
+          }
+        });
+      });
+    }
+
+    // 3. Quick note -> main notesInput sync
+    if (this.dom.qcQuickNote) {
+      this.dom.qcQuickNote.addEventListener('input', (e) => {
+        if (this.dom.notesInput) this.dom.notesInput.value = e.target.value;
+      });
+    }
+
+    // 4. 1-Click Presets
+    this.dom.quickCheckinSection.querySelectorAll('[data-checkin-preset]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const preset = btn.getAttribute('data-checkin-preset');
+        this.applyCheckinPreset(preset);
+      });
+    });
+
+    if (this.dom.btnCopyLastEntry) {
+      this.dom.btnCopyLastEntry.addEventListener('click', async () => {
+        await this.copyLastHumanEntry();
+      });
+    }
+
+    // 5. Instant Save button
+    if (this.dom.btnQuickCheckinSave) {
+      this.dom.btnQuickCheckinSave.addEventListener('click', async () => {
+        await this.saveCurrentEntry();
+      });
+    }
+  }
+
+  syncQuickCheckinFromForm() {
+    if (!this.dom.quickCheckinSection) return;
+
+    const joints = this.dom.painJointsInput ? this.dom.painJointsInput.value : '0';
+    const adhs = this.dom.adhsSlider ? this.dom.adhsSlider.value : '0';
+    const skin = this.dom.painSkinInput ? this.dom.painSkinInput.value : '0';
+    const limit = this.dom.limitationSlider ? this.dom.limitationSlider.value : '0';
+
+    if (this.dom.qcJointsSlider) this.dom.qcJointsSlider.value = joints;
+    if (this.dom.qcJointsVal) this.dom.qcJointsVal.textContent = `${joints}/10`;
+
+    if (this.dom.qcAdhsSlider) this.dom.qcAdhsSlider.value = adhs;
+    if (this.dom.qcAdhsVal) this.dom.qcAdhsVal.textContent = `${adhs}/10`;
+
+    if (this.dom.qcSkinSlider) this.dom.qcSkinSlider.value = skin;
+    if (this.dom.qcSkinVal) this.dom.qcSkinVal.textContent = `${skin}/10`;
+
+    if (this.dom.qcLimitSlider) this.dom.qcLimitSlider.value = limit;
+    if (this.dom.qcLimitVal) this.dom.qcLimitVal.textContent = `${parseInt(limit, 10) * 10}%`;
+
+    if (this.dom.qcQuickNote && this.dom.notesInput && document.activeElement !== this.dom.qcQuickNote) {
+      this.dom.qcQuickNote.value = this.dom.notesInput.value || '';
+    }
+
+    // Sync region & pain toggles
+    if (this.dom.qcQuickToggles) {
+      const selectedRegions = window.bodyMapManager ? window.bodyMapManager.selectedRegions : new Set();
+      const selectedPainTypes = new Set(this.getSelectedChipValues(this.dom.painTypeChips));
+      this.dom.qcQuickToggles.querySelectorAll('.qc-toggle-chip').forEach(btn => {
+        const region = btn.getAttribute('data-qc-region');
+        const painType = btn.getAttribute('data-qc-pain');
+        if (region) {
+          btn.classList.toggle('selected', selectedRegions.has(region));
+        } else if (painType) {
+          btn.classList.toggle('selected', selectedPainTypes.has(painType));
+        }
+      });
+    }
+  }
+
+  applyCheckinPreset(type) {
+    const mergeChips = (group, vals) => {
+      if (!group) return;
+      const existing = new Set(this.getSelectedChipValues(group));
+      vals.forEach(v => existing.add(v));
+      this.selectChips(group, Array.from(existing));
+    };
+
+    if (type === 'standard') {
+      const regions = new Set(window.bodyMapManager ? window.bodyMapManager.selectedRegions : []);
+      ['huefte_li_v', 'huefte_re_v', 'patella_li', 'patella_re', 'hand_li', 'hand_re'].forEach(r => regions.add(r));
+      window.bodyMapManager.setRegions(Array.from(regions));
+
+      mergeChips(this.dom.painTypeChips, ['stechend', 'gelenkschmerz', 'nervenschmerz']);
+      mergeChips(this.dom.adhsSymptomChips, ['fokusverlust', 'innere_unruhe', 'reizueberflutung', 'prokrastination']);
+      mergeChips(this.dom.limitationChips, ['gehen', 'treppen', 'buecken', 'sitzen', 'stehen', 'arbeit']);
+
+      if (this.dom.qcStatusMsg) {
+        this.dom.qcStatusMsg.style.color = '#38bdf8';
+        this.dom.qcStatusMsg.textContent = '✓ Vorlage Knie/Hüfte + Finger + ADHS vorausgefüllt – bitte echte Tagesstärken (0–10) einstellen & speichern.';
+      }
+    } else if (type === 'skin_flare') {
+      mergeChips(this.dom.skinSymptomChips, ['rötung', 'schwellung', 'ausschlag', 'hitzegefühl']);
+      mergeChips(this.dom.painTypeChips, ['brennend', 'juckend_schmerz', 'stechend']);
+      mergeChips(this.dom.limitationChips, ['schlaf', 'haushalt']);
+
+      if (this.dom.qcStatusMsg) {
+        this.dom.qcStatusMsg.style.color = '#38bdf8';
+        this.dom.qcStatusMsg.textContent = '✓ Haut-/Abszess-Vorlage vorausgefüllt – bitte echte Stärke, Körperstelle & ggf. Foto ergänzen & speichern.';
+      }
+    }
+    this.syncQuickCheckinFromForm();
+  }
+
+  async copyLastHumanEntry() {
+    try {
+      const entries = await window.symptomDB.queryEntries({ profile: 'human' });
+      const prev = entries.find(e => e.date < this.currentDate) || entries.find(e => e.date !== this.currentDate);
+      if (!prev) {
+        if (this.dom.qcStatusMsg) {
+          this.dom.qcStatusMsg.style.color = '#fbbf24';
+          this.dom.qcStatusMsg.textContent = 'Noch kein früherer Eintrag zum Übernehmen vorhanden.';
+        }
+        return;
+      }
+
+      // Copy symptom structure & meds from previous entry without copying old photos or date
+      if (prev.bodyRegions && prev.bodyRegions.length) {
+        window.bodyMapManager.setRegions(prev.bodyRegions);
+      }
+      if (prev.painTypes) this.selectChips(this.dom.painTypeChips, prev.painTypes);
+      if (prev.adhsSymptoms) this.selectChips(this.dom.adhsSymptomChips, prev.adhsSymptoms);
+      if (prev.skinSymptoms) this.selectChips(this.dom.skinSymptomChips, prev.skinSymptoms);
+      if (prev.limitations) this.selectChips(this.dom.limitationChips, prev.limitations);
+      if (prev.medication && !this.dom.medicationInput.value.trim()) {
+        this.dom.medicationInput.value = prev.medication;
+        this.syncMedicationChips();
+      }
+      if (prev.treatment && !this.dom.treatmentInput.value.trim()) {
+        this.dom.treatmentInput.value = prev.treatment;
+      }
+
+      // Only prefill sliders if still at 0 so user adjusts today's genuine scores
+      if (this.dom.painJointsInput && parseInt(this.dom.painJointsInput.value, 10) === 0 && prev.painJointsIntensity) {
+        this.dom.painJointsInput.value = prev.painJointsIntensity;
+      }
+      if (this.dom.painSkinInput && parseInt(this.dom.painSkinInput.value, 10) === 0 && prev.painSkinIntensity) {
+        this.dom.painSkinInput.value = prev.painSkinIntensity;
+        if (this.dom.skinItchInput) {
+          this.dom.skinItchInput.value = prev.painSkinIntensity;
+          this.dom.skinItchValBadge.textContent = prev.painSkinIntensity;
+          this.updateSkinScorePill(prev.painSkinIntensity);
+        }
+      }
+      if (this.dom.adhsSlider && parseInt(this.dom.adhsSlider.value, 10) === 0 && prev.adhsLevel) {
+        this.dom.adhsSlider.value = prev.adhsLevel;
+        this.updateAdhsBadge(prev.adhsLevel);
+      }
+      if (this.dom.limitationSlider && parseInt(this.dom.limitationSlider.value, 10) === 0 && prev.limitationLevel) {
+        this.dom.limitationSlider.value = prev.limitationLevel;
+        this.updateLimitationBadge(prev.limitationLevel);
+      }
+
+      this.updateDualPainBadges();
+      this.syncQuickCheckinFromForm();
+
+      if (this.dom.qcStatusMsg) {
+        this.dom.qcStatusMsg.style.color = '#38bdf8';
+        this.dom.qcStatusMsg.textContent = `✓ Struktur vom ${prev.date} übernommen – bitte an heute anpassen & speichern!`;
+      }
+    } catch (err) {
+      console.error('Copy last entry failed:', err);
+    }
+  }
+
+  async renderCheckinDayStrip() {
+    if (!this.dom.checkinDayStrip || !window.symptomDB) return;
+
+    const recordedDates = new Set(await window.symptomDB.getEntryDates('human'));
+    const todayStr = this.getTodayDateString();
+    const todayLogged = recordedDates.has(todayStr);
+
+    // Calculate consecutive daily streak ending today (or yesterday if today still open)
+    let streak = 0;
+    const cursor = new Date(todayStr + 'T12:00:00');
+    if (!todayLogged) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (true) {
+      const y = cursor.getFullYear();
+      const m = String(cursor.getMonth() + 1).padStart(2, '0');
+      const d = String(cursor.getDate()).padStart(2, '0');
+      const key = `${y}-${m}-${d}`;
+      if (recordedDates.has(key)) {
+        streak++;
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    }
+
+    if (this.dom.checkinStreakPill) {
+      if (todayLogged) {
+        this.dom.checkinStreakPill.textContent = `✅ Heute erfasst • 🔥 ${streak} ${streak === 1 ? 'Tag' : 'Tage'}`;
+        this.dom.checkinStreakPill.classList.remove('pending');
+      } else {
+        this.dom.checkinStreakPill.textContent = streak > 0 ? `⚠️ Heute offen • 🔥 ${streak} Tage bisher` : '⚠️ Heute noch offen';
+        this.dom.checkinStreakPill.classList.add('pending');
+      }
+    }
+
+    if (this.dom.checkinTodayStatus) {
+      this.dom.checkinTodayStatus.style.color = todayLogged ? '#34d399' : '#fbbf24';
+      this.dom.checkinTodayStatus.textContent = todayLogged ? 'Heute dokumentiert ✓' : 'Heute noch nicht gespeichert';
+    }
+
+    // Build last 14 days ending today
+    const weekdays = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+    let html = '';
+    const base = new Date(todayStr + 'T12:00:00');
+    for (let offset = 13; offset >= 0; offset--) {
+      const dObj = new Date(base);
+      dObj.setDate(base.getDate() - offset);
+      const y = dObj.getFullYear();
+      const m = String(dObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dObj.getDate()).padStart(2, '0');
+      const dateStr = `${y}-${m}-${d}`;
+      const wd = weekdays[dObj.getDay()];
+      const isLogged = recordedDates.has(dateStr);
+      const isSelected = dateStr === this.currentDate;
+      const isTodayMissing = dateStr === todayStr && !isLogged;
+
+      html += `
+        <button type="button" class="checkin-day-pill ${isLogged ? 'is-logged' : ''} ${isSelected ? 'is-selected' : ''} ${isTodayMissing ? 'is-today-missing' : ''}" data-checkin-date="${dateStr}" title="${dateStr}${isLogged ? ' (dokumentiert)' : ' (noch offen)'}">
+          <span class="cd-wd">${wd}</span>
+          <span class="cd-num">${dObj.getDate()}</span>
+          <span class="cd-mark">${isLogged ? '✓' : '·'}</span>
+        </button>
+      `;
+    }
+
+    this.dom.checkinDayStrip.innerHTML = html;
+    this.dom.checkinDayStrip.querySelectorAll('.checkin-day-pill').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const targetDate = btn.getAttribute('data-checkin-date');
+        if (!targetDate) return;
+        this.currentDate = targetDate;
+        this.dom.currentDateInput.value = this.currentDate;
+        this.updateDateDisplay();
+        await this.loadDateAndProfileData();
+      });
+    });
   }
 
   // =========================================================================
@@ -1357,6 +1785,12 @@ class SymptomApp {
       this.dom.saveStatusMsg.textContent = '✓ Erfolgreich in der App gespeichert!';
       this.dom.saveStatusMsg.classList.add('success');
 
+      if (this.dom.qcStatusMsg) {
+        this.dom.qcStatusMsg.style.color = '#34d399';
+        this.dom.qcStatusMsg.textContent = `✅ Tages-Check-in für ${this.currentDate} gespeichert!`;
+      }
+      await this.renderCheckinDayStrip();
+
       // Trigger slight haptic vibration if supported on iOS/mobile
       if (navigator.vibrate) {
         navigator.vibrate(50);
@@ -1364,7 +1798,8 @@ class SymptomApp {
 
       setTimeout(() => {
         this.dom.saveStatusMsg.textContent = '';
-      }, 3000);
+        if (this.dom.qcStatusMsg) this.dom.qcStatusMsg.textContent = '';
+      }, 3500);
     } catch (err) {
       console.error('Save entry failed:', err);
       this.dom.saveStatusMsg.textContent = '❌ Fehler beim Speichern!';
@@ -1461,16 +1896,42 @@ class SymptomApp {
 
     this.currentPhotos.forEach(photo => {
       const item = document.createElement('div');
-      item.className = 'photo-item';
+      item.className = 'photo-item photo-item-labeled';
+      const src = this.getPhotoSrc(photo);
+      const label = photo.title || photo.name || 'Befundfoto';
+      const subMeta = [photo.time ? `${photo.time} Uhr` : '', photo.category || ''].filter(Boolean).join(' • ');
+
       item.innerHTML = `
-        <img src="${photo.dataUrl}" alt="Dokumentation">
-        <button type="button" class="photo-delete-btn" title="Foto löschen">✕</button>
+        <div class="photo-thumb-wrap">
+          <img src="${this.escapeHtml(src)}" alt="${this.escapeHtml(label)}" loading="lazy">
+          <button type="button" class="photo-edit-btn" title="Beschriftung bearbeiten">✏️</button>
+          <button type="button" class="photo-delete-btn" title="Foto löschen">✕</button>
+        </div>
+        <div class="photo-caption-bar">
+          <div class="photo-caption-title" title="${this.escapeHtml(label)}">${this.escapeHtml(label)}</div>
+          ${subMeta ? `<div class="photo-caption-meta">${this.escapeHtml(subMeta)}</div>` : ''}
+          ${photo.caption ? `<div class="photo-caption-text">${this.escapeHtml(photo.caption)}</div>` : ''}
+        </div>
       `;
 
       item.querySelector('img').addEventListener('click', () => {
-        this.dom.photoModalImg.src = photo.dataUrl;
-        this.dom.photoModalCaption.textContent = `${photo.date} • ${this.getProfileDisplayName(photo.profile)}`;
-        this.dom.photoModal.style.display = 'flex';
+        this.openPhotoModal(photo);
+      });
+
+      item.querySelector('.photo-caption-bar').addEventListener('click', () => {
+        this.openPhotoModal(photo);
+      });
+
+      item.querySelector('.photo-edit-btn').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const newTitle = prompt('Kurztitel / Beschriftung für dieses Bild:', photo.title || photo.name || '');
+        if (newTitle === null) return;
+        const newCaption = prompt('Ausführliche Befundbeschreibung (optional):', photo.caption || '');
+        if (newCaption === null) return;
+        photo.title = newTitle.trim() || photo.name;
+        photo.caption = newCaption.trim();
+        await window.symptomDB.savePhoto(photo);
+        this.renderAttachedPhotos();
       });
 
       item.querySelector('.photo-delete-btn').addEventListener('click', async (e) => {
@@ -1531,7 +1992,28 @@ class SymptomApp {
 
   async renderHistoryList() {
     const entries = await window.symptomDB.queryEntries(this.historyFilter);
+    const allPhotos = await window.symptomDB.getAllPhotos();
     const container = this.dom.historyListContainer;
+
+    // Render Chronik Overview Banner
+    if (this.dom.chronikSummaryBanner) {
+      const filteredPhotoCount = entries.reduce((sum, e) => sum + ((e.photos && e.photos.length) || e.photoCount || 0), 0);
+      this.dom.chronikSummaryBanner.innerHTML = `
+        <div class="chronik-summary-banner card ios-card">
+          <div class="chronik-summary-stats">
+            <span>📅 <strong>${entries.length}</strong> dokumentierte Tage</span>
+            <span>📷 <strong>${filteredPhotoCount}</strong> beschriftete Fotos (gesamt: ${allPhotos.length})</span>
+          </div>
+          <div class="chronik-summary-clusters">
+            <span class="cluster-pill">🦴 Knie/Hüfte wechselnd stechend</span>
+            <span class="cluster-pill">🖐️ Finger-Taubheit</span>
+            <span class="cluster-pill">🧠 Starkes ADHS</span>
+            <span class="cluster-pill">🩺 Abszesse & OP/NPWT</span>
+            <span class="cluster-pill">🧴 Hautschübe & 3× Aphthen</span>
+          </div>
+        </div>
+      `;
+    }
 
     if (!entries || entries.length === 0) {
       container.innerHTML = `
@@ -1553,13 +2035,14 @@ class SymptomApp {
       // Load thumbnails if any
       const entryPhotos = await window.symptomDB.getPhotos(entry.id);
 
-      const painPillClass = (entry.painIntensity >= 7 || entry.dogLameness >= 4) ? 'pain-high' : 
-                            (entry.painIntensity >= 4 || entry.dogLameness >= 2) ? 'pain-mid' : 'pain-low';
+      const maxPain = Math.max(Number(entry.painIntensity) || 0, Number(entry.painJointsIntensity) || 0, Number(entry.painSkinIntensity) || 0);
+      const painPillClass = (maxPain >= 7 || entry.dogLameness >= 4) ? 'pain-high' :
+                            (maxPain >= 4 || entry.dogLameness >= 2) ? 'pain-mid' : 'pain-low';
 
       const weatherText = entry.weather ? `${entry.weather.icon} ${entry.weather.tempMean}°C (UV: ${entry.weather.uvIndex})` : '93047 Regensburg';
 
-      const dogOrHumanBadge = entry.profile === 'human' 
-        ? `👤 Ich` 
+      const dogOrHumanBadge = entry.profile === 'human'
+        ? `👤 Ich`
         : `🐕 ${entry.profile.toUpperCase()}`;
 
       let heatPill = '';
@@ -1583,6 +2066,11 @@ class SymptomApp {
         episodePill = `<span class="metric-pill" style="background:rgba(239,68,68,0.2);color:#fca5a5;">⚡ Periode${dayProgress}</span>`;
       }
 
+      let photoPill = '';
+      if (entryPhotos.length > 0) {
+        photoPill = `<span class="metric-pill" style="background:rgba(16,185,129,0.2);color:#34d399;">📷 ${entryPhotos.length} Foto${entryPhotos.length === 1 ? '' : 's'}</span>`;
+      }
+
       const formattedRegions = (entry.bodyRegions || []).map(r => window.bodyMapManager ? window.bodyMapManager.getRegionDisplayName(r) : r).join(', ');
 
       card.innerHTML = `
@@ -1594,37 +2082,54 @@ class SymptomApp {
         <div class="entry-card-metrics">
           <span class="metric-pill ${painPillClass}">🦴 Gelenke: ${entry.painJointsIntensity !== undefined ? entry.painJointsIntensity : (entry.painIntensity || 0)}/10</span>
           ${entry.profile === 'human' ? `<span class="metric-pill uv">🧴 Haut: ${entry.painSkinIntensity !== undefined ? entry.painSkinIntensity : (entry.skinItch || 0)}/10</span>` : ''}
+          ${adhsPill}
+          ${photoPill}
           ${daytimePill}
           ${episodePill}
-          ${adhsPill}
           ${entry.dogLameness ? `<span class="metric-pill ${painPillClass}">Lahmheit: ${entry.dogLameness}/5</span>` : ''}
           ${heatPill}
           <span class="metric-pill uv">${weatherText}</span>
         </div>
 
         <div class="entry-card-summary">
-          ${formattedRegions ? `<strong>Schmerzregionen:</strong> ${formattedRegions}<br>` : ''}
-          ${entry.notes ? `<strong>Notiz:</strong> ${entry.notes}<br>` : ''}
-          ${entry.adhsNotes ? `<strong>ADHS:</strong> ${entry.adhsNotes}<br>` : ''}
-          ${entry.skinNotes ? `<strong>Haut:</strong> ${entry.skinNotes}<br>` : ''}
-          ${entry.medication ? `<strong>Medikamente:</strong> ${entry.medication}<br>` : ''}
-          ${(entry.limitations && entry.limitations.length > 0) ? `<strong>Einschränkung:</strong> ${entry.limitations.join(', ')}` : ''}
+          ${formattedRegions ? `<strong>Schmerzregionen:</strong> ${this.escapeHtml(formattedRegions)}<br>` : ''}
+          ${entry.notes ? `<strong>Befund / Notiz:</strong> ${this.escapeHtml(entry.notes)}<br>` : ''}
+          ${entry.adhsNotes ? `<strong>ADHS:</strong> ${this.escapeHtml(entry.adhsNotes)}<br>` : ''}
+          ${entry.skinNotes ? `<strong>Haut / Wunde:</strong> ${this.escapeHtml(entry.skinNotes)}<br>` : ''}
+          ${entry.treatment ? `<strong>Behandlung:</strong> ${this.escapeHtml(entry.treatment)}<br>` : ''}
+          ${entry.medication ? `<strong>Medikamente:</strong> ${this.escapeHtml(entry.medication)}<br>` : ''}
+          ${(entry.limitations && entry.limitations.length > 0) ? `<strong>Alltagseinschränkung (${(entry.limitationLevel || 0) * 10}%):</strong> ${this.escapeHtml(entry.limitations.join(', '))}` : ''}
         </div>
 
         ${entryPhotos.length > 0 ? `
-          <div class="entry-card-photos-thumb">
-            ${entryPhotos.slice(0, 4).map(p => `<img src="${p.dataUrl}" class="thumb-mini" alt="Foto">`).join('')}
-            ${entryPhotos.length > 4 ? `<span style="font-size:11px;color:var(--text-muted);align-self:center;">+${entryPhotos.length - 4} weitere</span>` : ''}
+          <div class="chronik-photo-strip">
+            ${entryPhotos.map((p, idx) => `
+              <div class="chronik-photo-card" data-photo-idx="${idx}" title="${this.escapeHtml(p.caption || p.title || p.name)}">
+                <img src="${this.escapeHtml(this.getPhotoSrc(p))}" class="chronik-thumb" alt="${this.escapeHtml(p.title || 'Foto')}" loading="lazy">
+                <div class="chronik-photo-label">${this.escapeHtml(p.title || p.name)}</div>
+              </div>
+            `).join('')}
           </div>
         ` : ''}
       `;
+
+      // Clicking a labeled photo thumbnail opens fullscreen zoom with full caption
+      card.querySelectorAll('.chronik-photo-card').forEach(photoCard => {
+        photoCard.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = parseInt(photoCard.getAttribute('data-photo-idx'), 10);
+          if (entryPhotos[idx]) {
+            this.openPhotoModal(entryPhotos[idx]);
+          }
+        });
+      });
 
       // Jump to entry on click
       card.addEventListener('click', async () => {
         this.currentProfile = entry.profile;
         this.currentDate = entry.date;
         this.dom.currentDateInput.value = this.currentDate;
-        
+
         // Update profile chips
         this.dom.profileSelector.querySelectorAll('.profile-chip').forEach(c => {
           c.classList.toggle('active', c.getAttribute('data-profile') === this.currentProfile);
@@ -1816,18 +2321,22 @@ class SymptomApp {
       this.dom.reportModal.style.display = 'none';
     });
 
-    // 1-Click Restore of Embedded Backup
+    // 1-Click Restore of Embedded Backup (Full Chronik + 63 labeled photos)
     if (this.dom.btnRestoreEmbeddedBackup) {
       this.dom.btnRestoreEmbeddedBackup.addEventListener('click', async () => {
         try {
-          await window.symptomDB.importFullBackup(USER_EMBEDDED_BACKUP);
+          const seedData = window.CHRONIK_BILDER_SEED || USER_EMBEDDED_BACKUP;
+          await window.symptomDB.importFullBackup(seedData);
+          if (window.CHRONIK_SEED_VERSION) {
+            await window.symptomDB.setSetting('chronikSeedVersion', window.CHRONIK_SEED_VERSION);
+          }
           this.currentProfile = 'human';
-          this.currentDate = '2026-08-14';
+          this.currentDate = '2026-11-28';
           this.dom.currentDateInput.value = this.currentDate;
           this.updateDateDisplay();
           await this.loadDateAndProfileData();
-          alert('✓ Sicherung erfolgreich wiederhergestellt!\n\nEintrag vom 14. August 2026 (Schub, Cyndaclin, Zugsalbe, Ibuprofen/Tilidin) und Wetterarchiv wurden geladen.');
-          this.switchTab('entry');
+          alert(`✓ Chronik erfolgreich wiederhergestellt!\n\n${(seedData.entries || []).length} Einträge (Sep 2025 – Nov 2026) und ${(seedData.photos || []).length} beschriftete Befundfotos wurden geladen.`);
+          this.switchTab('history');
         } catch (err) {
           console.error('Embedded restore error:', err);
           alert('❌ Fehler beim Wiederherstellen.');
@@ -1997,15 +2506,17 @@ class SymptomApp {
     const profileTitle = profile === 'all' ? 'Alle Profile (Mensch & Hunde)' : this.getProfileDisplayName(profile);
 
     let rowsHtml = '';
+    let totalPhotosInReport = 0;
     for (const e of entries) {
       const photos = await window.symptomDB.getPhotos(e.id);
+      totalPhotosInReport += photos.length;
       const weatherStr = e.weather ? `${e.weather.condition}, ${e.weather.tempMean}°C, UV ${e.weather.uvIndex}, ${e.weather.pressure} hPa` : '-';
       
       let episodeInfo = '';
       if (e.isMultiDayEpisode) {
         const spanText = e.episodeStartDate && e.episodeEndDate ? `${e.episodeStartDate} bis ${e.episodeEndDate}` : (e.episodeDurationDays || 'laufend');
         const dayIdxText = e.episodeTotalDays ? ` • Tag ${e.episodeDayIndex || 1} von ${e.episodeTotalDays}` : '';
-        episodeInfo = `<span style="color:#b91c1c;font-weight:bold;">⚡ Mehrtägige Periode / Schub (${spanText}${dayIdxText})</span><br>`;
+        episodeInfo = `<span style="color:#b91c1c;font-weight:bold;">⚡ Mehrtägige Periode / Schub (${this.escapeHtml(spanText)}${this.escapeHtml(dayIdxText)})</span><br>`;
       }
 
       let daytimeInfo = '';
@@ -2017,7 +2528,7 @@ class SymptomApp {
 
       let adhsInfo = '';
       if (e.adhsLevel > 0 || (e.adhsSymptoms && e.adhsSymptoms.length > 0)) {
-        adhsInfo = `<strong>ADHS: ${e.adhsLevel || 0}/10</strong> ${(e.adhsSymptoms || []).join(', ')}<br>`;
+        adhsInfo = `<strong>🧠 ADHS: ${e.adhsLevel || 0}/10</strong> ${this.escapeHtml((e.adhsSymptoms || []).join(', '))}<br>`;
       }
 
       let painSummary = '';
@@ -2029,58 +2540,93 @@ class SymptomApp {
         painSummary = `<strong>Schmerz: ${e.painIntensity || 0}/10</strong><br>`;
       }
 
+      const photosHtml = photos.length > 0
+        ? `<div class="report-photo-grid">
+            ${photos.map(p => `
+              <figure class="report-photo-figure">
+                <img src="${this.escapeHtml(this.getPhotoSrc(p))}" alt="${this.escapeHtml(p.title || p.name)}">
+                <figcaption>
+                  <strong>${this.escapeHtml(p.title || p.name)}</strong><br>
+                  <span>${this.escapeHtml(p.date)}${p.time ? ` ${this.escapeHtml(p.time)} Uhr` : ''} • ${this.escapeHtml(p.name || '')}</span>
+                  ${p.caption ? `<div class="report-photo-desc">${this.escapeHtml(p.caption)}</div>` : ''}
+                </figcaption>
+              </figure>
+            `).join('')}
+          </div>`
+        : '-';
+
       rowsHtml += `
         <tr>
-          <td><strong>${e.date}</strong><br><small>${this.getProfileDisplayName(e.profile)}</small></td>
+          <td><strong>${this.escapeHtml(e.date)}</strong><br><small>${this.escapeHtml(this.getProfileDisplayName(e.profile))}</small></td>
           <td>
             ${painSummary}
             ${daytimeInfo}
             ${episodeInfo}
             ${adhsInfo}
             ${e.dogLameness ? `Lahmheit: ${e.dogLameness}/5<br>` : ''}
-            ${e.heatPhase && e.heatPhase !== 'keine' ? `Zyklus: ${e.heatPhase}<br>` : ''}
-            <small>${(e.painTypes || []).join(', ')}</small>
+            ${e.heatPhase && e.heatPhase !== 'keine' ? `Zyklus: ${this.escapeHtml(e.heatPhase)}<br>` : ''}
+            <small>${this.escapeHtml((e.painTypes || []).join(', '))}</small>
           </td>
           <td>
-            ${formattedRegions ? `<strong>Schmerzregionen:</strong> ${formattedRegions}<br>` : ''}
-            ${e.limitations && e.limitations.length > 0 ? `<strong>Einschränkungen:</strong> ${e.limitations.join(', ')}<br>` : ''}
-            ${e.notes ? `<strong>Notizen:</strong> ${e.notes}<br>` : ''}
-            ${e.adhsNotes ? `<strong>ADHS-Notiz:</strong> ${e.adhsNotes}<br>` : ''}
-            ${e.skinNotes ? `<strong>Haut-Notiz:</strong> ${e.skinNotes}<br>` : ''}
-            ${e.medication ? `<strong>Medikation:</strong> ${e.medication}` : ''}
+            ${formattedRegions ? `<strong>Schmerzregionen:</strong> ${this.escapeHtml(formattedRegions)}<br>` : ''}
+            ${e.limitations && e.limitations.length > 0 ? `<strong>Einschränkungen (${(e.limitationLevel || 0) * 10}%):</strong> ${this.escapeHtml(e.limitations.join(', '))}<br>` : ''}
+            ${e.notes ? `<strong>Befund / Notizen:</strong> ${this.escapeHtml(e.notes)}<br>` : ''}
+            ${e.adhsNotes ? `<strong>ADHS-Notiz:</strong> ${this.escapeHtml(e.adhsNotes)}<br>` : ''}
+            ${e.skinNotes ? `<strong>Haut / Wunde:</strong> ${this.escapeHtml(e.skinNotes)}<br>` : ''}
+            ${e.treatment ? `<strong>Behandlung:</strong> ${this.escapeHtml(e.treatment)}<br>` : ''}
+            ${e.medication ? `<strong>Medikation:</strong> ${this.escapeHtml(e.medication)}` : ''}
           </td>
-          <td><small>${weatherStr}</small></td>
-          <td>
-            ${photos.length > 0 ? `<span style="font-weight:bold;color:#0284c7;">${photos.length} Foto(s)</span>` : '-'}
-          </td>
+          <td><small>${this.escapeHtml(weatherStr)}</small></td>
         </tr>
+        ${photos.length > 0 ? `
+          <tr class="report-photos-row">
+            <td colspan="4">
+              <div class="report-photos-label">📷 Beschriftete Fotodokumentation vom ${this.escapeHtml(e.date)} (${photos.length} Aufnahme${photos.length === 1 ? '' : 'n'}):</div>
+              ${photosHtml}
+            </td>
+          </tr>
+        ` : ''}
       `;
     }
+
+    const humanSummaryHtml = (profile === 'all' || profile === 'human') ? `
+      <div class="report-summary-box">
+        <h3>Sozialmedizinische & Ärztliche Verlaufsübersicht (Befund- & Symptomcluster)</h3>
+        <ul>
+          <li><strong>Bewegungsapparat (Knie & Hüfte):</strong> Immer abwechselnd starke, stechende Schmerzen (wechselnde Arthralgien links/rechts) mit deutlicher Einschränkung von Gehstrecke, Treppensteigen, Stehen, Sitzen, Bücken und Schlaf.</li>
+          <li><strong>Neurologie (Hände/Finger):</strong> Wiederkehrende bzw. anhaltende Finger-Taubheit (Parästhesien/Sensibilitätsstörung, Beeinträchtigung der Feinmotorik und Greifsicherheit – neurologische Abklärung empfohlen).</li>
+          <li><strong>Psychiatrie / Neurodiversität (ADHS):</strong> Stark ausgeprägte ADHS-Symptomatik (Konzentrationsstörung, Reizüberflutung, exekutive Dysfunktion, innere Unruhe, Erschöpfung) mit deutlicher Reduktion der beruflichen Dauerbelastbarkeit.</li>
+          <li><strong>Chirurgie / Dermatologie (Abszesse & OP-Verlauf):</strong> Chronisch-rezidivierende Abszesse/Fisteln in Hautfalten (Sep 2025, Aug 2026 mit Clindamycin/Zugsalbe/Tilidin, Okt 2026 mit offener Fistel) sowie große Unterbauch-OP mit Vakuum-Wundtherapie (SNAP™ Plus 125 mmHg, Apr–Mai 2026) und protrahierter Wundheilungsstörung/Fistelbildung.</li>
+          <li><strong>Dermatologie / Schleimhaut / Nägel:</strong> Wiederholte schwere Hautschübe (Marmorierung/Livedo-Muster, Quaddeln über Finger-/Daumengelenken, Beugenekzem, großflächiges V-Ausschnitt-Dekolleté-Exanthem Jun 2026), <strong>3 dokumentierte Episoden rezidivierender Mundschleimhaut-Aphthen</strong> (Mai, Okt, Nov 2026) sowie beidseitige Großzehennageldystrophie (Sep 2025).</li>
+        </ul>
+      </div>
+    ` : '';
 
     container.innerHTML = `
       <div class="report-header-section">
         <div>
-          <h1 style="font-size:20px;color:#0f172a;margin-bottom:4px;">Medizinischer Verlaufsbericht & Symptomtagebuch</h1>
-          <p style="color:#64748b;">Standort: 93047 Regensburg Innenstadt • Patient / Profil: <strong>${profileTitle}</strong></p>
-          <p style="color:#64748b;">Zeitraum: <strong>${startDate} bis ${endDate}</strong> • Erfasste Tage: <strong>${entries.length}</strong></p>
+          <h1 style="font-size:20px;color:#0f172a;margin-bottom:4px;">Medizinischer Verlaufsbericht, Symptomtagebuch & Fotodokumentation</h1>
+          <p style="color:#64748b;">Standort: 93047 Regensburg Innenstadt • Patient / Profil: <strong>${this.escapeHtml(profileTitle)}</strong></p>
+          <p style="color:#64748b;">Zeitraum: <strong>${this.escapeHtml(startDate)} bis ${this.escapeHtml(endDate)}</strong> • Erfasste Tage: <strong>${entries.length}</strong> • Beschriftete Fotos: <strong>${totalPhotosInReport}</strong></p>
         </div>
         <div style="text-align:right;">
           <span style="font-size:11px;color:#94a3b8;">Erstellt am: ${new Date().toLocaleDateString('de-DE')}</span>
         </div>
       </div>
 
+      ${humanSummaryHtml}
+
       <table class="report-table">
         <thead>
           <tr>
-            <th style="width:15%;">Datum / Profil</th>
-            <th style="width:20%;">Intensität & Art</th>
-            <th style="width:35%;">Alltagseinschränkungen, Gelenke & Befunde</th>
-            <th style="width:20%;">Wetter & UV (93047)</th>
-            <th style="width:10%;">Fotos</th>
+            <th style="width:14%;">Datum / Profil</th>
+            <th style="width:22%;">Intensität & Art</th>
+            <th style="width:46%;">Alltagseinschränkungen, Gelenke, ADHS & Befunde</th>
+            <th style="width:18%;">Wetter & UV</th>
           </tr>
         </thead>
         <tbody>
-          ${rowsHtml || '<tr><td colspan="5" style="text-align:center;padding:20px;">Keine Einträge für diesen Zeitraum gefunden.</td></tr>'}
+          ${rowsHtml || '<tr><td colspan="4" style="text-align:center;padding:20px;">Keine Einträge für diesen Zeitraum gefunden.</td></tr>'}
         </tbody>
       </table>
     `;
