@@ -151,6 +151,87 @@
           </div>
         </div>
 
+        <!-- 1-KLICK TAGES-CHECK-IN & LÜCKENLOS-TRACKER (HUMAN) -->
+        <div class="card ios-card quick-checkin-card human-only-section" id="quickCheckinSection">
+          <div class="card-header" style="margin-bottom:10px;">
+            <div class="card-title-group">
+              <span class="card-icon">⚡</span>
+              <div>
+                <h2 class="card-title" style="margin:0;">1-Klick Tages-Check-in</h2>
+                <span class="qc-subtitle">In 10 Sek. echte Tageswerte ab heute lückenlos dokumentieren</span>
+              </div>
+            </div>
+            <span class="status-pill qc-streak-pill" id="checkinStreakPill">Lade...</span>
+          </div>
+
+          <!-- 14-Tage Lückenlos-Leiste -->
+          <div class="checkin-day-strip-wrapper">
+            <div class="checkin-strip-header">
+              <span>📅 Letzte 14 Tage (antippen zum Wechseln):</span>
+              <span id="checkinTodayStatus" class="qc-today-status"></span>
+            </div>
+            <div class="checkin-day-strip" id="checkinDayStrip"></div>
+          </div>
+
+          <!-- 1-Klick Vorlagen -->
+          <div class="qc-presets-row">
+            <button type="button" class="qc-preset-btn" data-checkin-preset="standard">🦴 Knie/Hüfte + Finger + ADHS</button>
+            <button type="button" class="qc-preset-btn" data-checkin-preset="skin_flare">🧴 Haut- / Abszess- / Aphthen-Schub</button>
+            <button type="button" class="qc-preset-btn secondary" id="btnCopyLastEntry">📋 Vom letzten Eintrag übernehmen</button>
+          </div>
+
+          <!-- Kompakte Direktregler (synchronisiert mit Hauptformular) -->
+          <div class="qc-sliders-grid">
+            <div class="qc-slider-item">
+              <div class="qc-slider-top">
+                <span>🦴 Gelenke (Knie/Hüfte)</span>
+                <strong id="qcJointsVal" class="qc-val-badge amber">0/10</strong>
+              </div>
+              <input type="range" id="qcJointsSlider" min="0" max="10" step="1" value="0" class="qc-range amber">
+            </div>
+            <div class="qc-slider-item">
+              <div class="qc-slider-top">
+                <span>🧠 ADHS-Belastung</span>
+                <strong id="qcAdhsVal" class="qc-val-badge purple">0/10</strong>
+              </div>
+              <input type="range" id="qcAdhsSlider" min="0" max="10" step="1" value="0" class="qc-range purple">
+            </div>
+            <div class="qc-slider-item">
+              <div class="qc-slider-top">
+                <span>🧴 Haut / Schleimhaut</span>
+                <strong id="qcSkinVal" class="qc-val-badge blue">0/10</strong>
+              </div>
+              <input type="range" id="qcSkinSlider" min="0" max="10" step="1" value="0" class="qc-range blue">
+            </div>
+            <div class="qc-slider-item">
+              <div class="qc-slider-top">
+                <span>⚠️ Alltagseinschränkung</span>
+                <strong id="qcLimitVal" class="qc-val-badge rose">0%</strong>
+              </div>
+              <input type="range" id="qcLimitSlider" min="0" max="10" step="1" value="0" class="qc-range rose">
+            </div>
+          </div>
+
+          <!-- Schnell-Toggles für Knie/Hüfte/Finger-Taubheit -->
+          <div class="qc-toggles-row" id="qcQuickToggles">
+            <button type="button" class="tag-chip qc-toggle-chip" data-qc-region="patella_li">🦵 Knie li</button>
+            <button type="button" class="tag-chip qc-toggle-chip" data-qc-region="patella_re">🦵 Knie re</button>
+            <button type="button" class="tag-chip qc-toggle-chip" data-qc-region="huefte_li_v">🦴 Hüfte li</button>
+            <button type="button" class="tag-chip qc-toggle-chip" data-qc-region="huefte_re_v">🦴 Hüfte re</button>
+            <button type="button" class="tag-chip qc-toggle-chip" data-qc-region="hand_li">🖐️ Finger li taub</button>
+            <button type="button" class="tag-chip qc-toggle-chip" data-qc-region="hand_re">🖐️ Finger re taub</button>
+            <button type="button" class="tag-chip qc-toggle-chip" data-qc-pain="stechend">⚡ Stechend</button>
+            <button type="button" class="tag-chip qc-toggle-chip" data-qc-pain="nervenschmerz">⚡ Taubheit/Kribbeln</button>
+          </div>
+
+          <!-- Kurze Tagesnotiz & Sofort-Speichern -->
+          <div class="qc-footer-row">
+            <input type="text" id="qcQuickNote" class="ios-text-input qc-note-input" placeholder="Kurze Tagesnotiz (z. B. Knie li stechend, Finger re taub, starke ADHS-Reizüberflutung...)">
+            <button type="button" class="qc-save-btn" id="btnQuickCheckinSave">💾 Check-in speichern</button>
+          </div>
+          <div id="qcStatusMsg" class="qc-status-msg"></div>
+        </div>
+
         <!-- Dynamic Profile Entry Card (Changes for Human vs Dog) -->
         <form id="entryForm" class="entry-form-container">
           
@@ -568,6 +649,8 @@
                 <button type="button" class="tag-chip body-quick-chip" data-region="ellbogen_re">💪 Ellbogen re</button>
                 <button type="button" class="tag-chip body-quick-chip" data-region="handgelenk_li">🖐️ Handgelenk li</button>
                 <button type="button" class="tag-chip body-quick-chip" data-region="handgelenk_re">🖐️ Handgelenk re</button>
+                <button type="button" class="tag-chip body-quick-chip" data-region="hand_li">🖐️ Hand & Finger li</button>
+                <button type="button" class="tag-chip body-quick-chip" data-region="hand_re">🖐️ Hand & Finger re</button>
                 <button type="button" class="tag-chip body-quick-chip" data-region="kopf_stirn">💆 Kopf / Stirn</button>
                 <button type="button" class="tag-chip body-quick-chip" data-region="ganzkoerper_haut">🧴 Ganzkörper Haut / Juckreiz</button>
               </div>
@@ -766,9 +849,15 @@
             <button class="filter-pill mini active" data-filter-severity="all">Alle Stärken</button>
             <button class="filter-pill mini" data-filter-severity="high">Stark (7-10)</button>
             <button class="filter-pill mini" data-filter-severity="photos">Nur mit Fotos 📷</button>
+            <button class="filter-pill mini" data-filter-severity="skin">Haut & Abszess 🧴</button>
+            <button class="filter-pill mini" data-filter-severity="adhs">ADHS 🧠</button>
+            <button class="filter-pill mini" data-filter-severity="episode">Mehrtägig ⚡</button>
             <button class="filter-pill mini" data-filter-severity="heat">Nur Läufigkeit 🌸</button>
           </div>
         </div>
+
+        <!-- Chronik Summary Banner -->
+        <div id="chronikSummaryBanner"></div>
 
         <!-- History List Entries -->
         <div class="history-list-container" id="historyListContainer">
@@ -885,7 +974,7 @@
               <span class="btn-emoji">⚡</span>
               <div class="btn-info">
                 <strong style="color:var(--accent-emerald);">1-Klick Wiederherstellen</strong>
-                <span>Gesicherten Datensatz (14.08.2026 Schub) einspielen</span>
+                <span>Vollständige Chronik (23 Tage & 63 beschriftete Befundfotos) einspielen</span>
               </div>
             </button>
 
@@ -1125,6 +1214,7 @@
   </div>
 
   <!-- Scripts -->
+  <script src="js/chronik_data.js"></script>
   <script src="js/db.js"></script>
   <script src="js/weather.js"></script>
   <script src="js/bodyMap.js"></script>

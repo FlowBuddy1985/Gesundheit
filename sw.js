@@ -1,10 +1,11 @@
-const CACHE_NAME = 'gesundheit-app-v12';
+const CACHE_NAME = 'gesundheit-app-v14';
 const ASSETS = [
   './',
   './index.html',
   './theorie_pruefung_trainer.html',
   './manifest.json',
   './css/style.css',
+  './js/chronik_data.js',
   './js/db.js',
   './js/weather.js',
   './js/bodyMap.js',
